@@ -1,0 +1,67 @@
+name: Build ExplorerTAP
+
+on:
+  push:
+    branches:
+      - ci/build-tap
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Materialize symlinked vcpkg-configuration.json
+        shell: pwsh
+        run: Copy-Item -Force Common\vcpkg-configuration.json ExplorerTAP\vcpkg-configuration.json
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Setup NuGet
+        uses: nuget/setup-nuget@v2
+
+      - name: Integrate vcpkg
+        shell: cmd
+        run: C:\vcpkg\vcpkg.exe integrate install
+
+      - name: Restore NuGet packages for ExplorerTAP
+        shell: cmd
+        run: nuget restore ExplorerTAP\packages.config -PackagesDirectory packages -Source https://api.nuget.org/v3/index.json
+
+      - name: Build ExplorerTAP (Release x64)
+        shell: cmd
+        run: >
+          msbuild ExplorerTAP\ExplorerTAP.vcxproj
+          /p:Configuration=Release
+          /p:Platform=x64
+          /p:PlatformToolset=v143
+          /p:SpectreMitigation=false
+          /p:TreatWarningAsError=false
+          /p:SkipSigning=True
+          /p:BuildType=Release
+          /m
+
+      - name: Locate built ExplorerTAP.dll
+        id: find
+        shell: pwsh
+        run: |
+          $dll = Get-ChildItem -Recurse -Filter "ExplorerTAP.dll" | Where-Object { $_.FullName -match 'Release' } | Select-Object -First 1
+          if (-not $dll) { throw "ExplorerTAP.dll not found" }
+          Write-Host "Found: $($dll.FullName)"
+          "dll_path=$($dll.FullName)" >> $env:GITHUB_OUTPUT
+
+      - name: Publish prerelease for testing
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete v2026.4-tap-fix --yes 2>$null
+          gh release create v2026.4-tap-fix "${{ steps.find.outputs.dll_path }}" --title "2026.4 ExplorerTAP UnadviseVisualTreeChange test build" --prerelease --notes "Test build from fix/unadvise-visual-tree"
