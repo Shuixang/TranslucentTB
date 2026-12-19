@@ -61,19 +61,14 @@ HRESULT TaskbarAppearanceService::SetTaskbarAppearance(HWND taskbar, TaskbarBrus
 	{
 		if (info->background.control && info->background.originalFill)
 		{
-			EnsureSubclass(taskbar);
+			// Bisect test for #1452: disable e8bbe766 WM_PAINT subclassing.
+			// EnsureSubclass(taskbar);
 
 			const winrt::Windows::UI::Color tint = Util::Color::FromABGR(color);
 			wux::Media::Brush newBrush = nullptr;
 			if (brush == Acrylic)
 			{
 				wux::Media::AcrylicBrush acrylicBrush;
-				// on the taskbar, using Backdrop instead of HostBackdrop
-				// makes the effect still show what's behind, but also not disable itself
-				// when the window isn't active
-				// this is because it sources what's behind the XAML, and the taskbar window
-				// is transparent so what's behind is actually the content behind the window
-				// (it doesn't need to poke a hole like HostBackdrop)
 				acrylicBrush.BackgroundSource(wux::Media::AcrylicBackgroundSource::Backdrop);
 				acrylicBrush.TintColor(tint);
 
@@ -104,7 +99,8 @@ HRESULT TaskbarAppearanceService::SetTaskbarBlur(HWND taskbar, UINT color, FLOAT
 	{
 		if (info->background.control && info->background.originalFill)
 		{
-			EnsureSubclass(taskbar);
+			// Bisect test for #1452: disable e8bbe766 WM_PAINT subclassing.
+			// EnsureSubclass(taskbar);
 
 			const winrt::Windows::UI::Color tint = Util::Color::FromABGR(color);
 			const wfn::float4 tintHdr = {
@@ -200,7 +196,7 @@ HRESULT TaskbarAppearanceService::RestoreAllTaskbarsToDefaultWhenProcessDies(DWO
 	{
 		if (GetProcessId(m_Process.get()) == pid)
 		{
-			return S_OK; // already watching for this process to die.
+			return S_OK;
 		}
 		else
 		{
@@ -229,7 +225,7 @@ HRESULT TaskbarAppearanceService::KillExplorerWhenPackageUninstalls(LPCWSTR pack
 	{
 		if (m_PackageBeingWatched == packageFullNameSv)
 		{
-			return S_OK; // already watching for this package to get uninstalled.
+			return S_OK;
 		}
 		else
 		{
@@ -244,7 +240,6 @@ catch (...)
 
 void TaskbarAppearanceService::RegisterTaskbar(InstanceHandle frameHandle, HWND window)
 {
-	// Keep previously saved state (especially originalFill) on visual tree rescans.
 	if (const auto it = m_Taskbars.find(frameHandle); it != m_Taskbars.end())
 	{
 		if (it->second.window == window)
@@ -275,10 +270,6 @@ void TaskbarAppearanceService::RegisterTaskbarBackground(InstanceHandle frameHan
 {
 	if (const auto it = m_Taskbars.find(frameHandle); it != m_Taskbars.end())
 	{
-		// sometimes we may see objects come with their fill set to null, wait until the system initialized it before
-		// we start messing with it
-		// in the future if the taskbar doesn't change the original brush's color, but tries to swap the entire brush
-		// this could be useful to suppress it and update the saved brush
 		TrackControl(it->second.background, element, &TaskbarAppearanceService::OnTaskbarBackgroundUpdated);
 	}
 }
@@ -398,7 +389,6 @@ TaskbarAppearanceService::~TaskbarAppearanceService()
 		m_PackageCatalog = nullptr;
 	}
 
-	// wait for all callbacks to be done, as they have a raw pointer to the instance.
 	winrt::check_bool(UnregisterWaitEx(m_WaitHandle.get(), INVALID_HANDLE_VALUE));
 	m_WaitHandle.release();
 
@@ -447,7 +437,6 @@ void TaskbarAppearanceService::OnPackageUninstalling(const wam::PackageCatalog&,
 {
 	if (args.Package().Id().FullName() == m_PackageBeingWatched)
 	{
-		// kill explorer to force the system to restart it, thereby unloading our DLL.
 		TerminateProcess(GetCurrentProcess(), 0);
 	}
 }
@@ -456,7 +445,6 @@ void TaskbarAppearanceService::OnPackageUpdating(const wam::PackageCatalog&, con
 {
 	if (args.SourcePackage().Id().FullName() == m_PackageBeingWatched)
 	{
-		// kill explorer to force the system to restart it, thereby unloading our DLL.
 		TerminateProcess(GetCurrentProcess(), 0);
 	}
 }
